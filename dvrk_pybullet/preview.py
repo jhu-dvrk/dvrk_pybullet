@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Johns Hopkins University
 """Open a PyBullet GUI containing one dVRK Virtual PSM."""
 
 from __future__ import annotations

@@ -1,10 +1,12 @@
 <?xml version="1.0"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Johns Hopkins University -->
 <package format="3">
   <name>dvrk_pybullet</name>
   <version>0.1.0</version>
   <description>PyBullet backend for the common dVRK simulator runtime.</description>
   <maintainer email="support@intusurg.com">dVRK maintainers</maintainer>
-  <license>Apache-2.0</license>
+  <license>MIT</license>
 
   <buildtool_depend>ament_python</buildtool_depend>
 

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Johns Hopkins University
 """Start one configured dVRK PyBullet scene."""
 
 from pathlib import Path

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Johns Hopkins University
 """Run a bounded headless PyBullet scene smoke test."""
 
 from pathlib import Path

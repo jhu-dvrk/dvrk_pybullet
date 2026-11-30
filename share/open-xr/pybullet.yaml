@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Johns Hopkins University
 # Backend settings for the rigid OpenXR patient-cart example.
 # EGL provides GPU camera rendering even without the desktop GUI.
 renderer: egl

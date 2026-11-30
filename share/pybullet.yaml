@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Johns Hopkins University
 # Backend-level settings. Camera geometry and transport live in the scene YAML.
 renderer: egl
 gui: true

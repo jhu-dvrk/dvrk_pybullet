@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Johns Hopkins University
 # Bootstrap the dVRK workspace Python environment used by dvrk_pybullet.
 #
 # The venv intentionally inherits ROS packages installed for the system Python.

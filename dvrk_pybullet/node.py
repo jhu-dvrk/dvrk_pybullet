@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Johns Hopkins University
 """ROS 2 interfaces for a shared multi-arm PyBullet world."""
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Johns Hopkins University
 """Single-thread-owned PyBullet runtime for one Virtual PSM."""
 
 from __future__ import annotations
