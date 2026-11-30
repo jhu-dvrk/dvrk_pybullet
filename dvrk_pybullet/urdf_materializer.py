@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Johns Hopkins University
 """Expand and cache PyBullet-ready dVRK Virtual robot URDF files."""
 
 from __future__ import annotations

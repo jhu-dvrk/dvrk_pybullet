@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Johns Hopkins University
 """Run a bounded headless pybullet scene smoke test."""
 
 from dvrk_simulator_base.launch import scene_test_launch

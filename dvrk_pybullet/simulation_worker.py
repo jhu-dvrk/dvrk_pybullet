@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Johns Hopkins University
 """Initialize a PyBullet scene inside the shared IPC simulation worker."""
 
 

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Johns Hopkins University
 """Contact-qualified, constraint-backed grasping for kinematic PSMs."""
 
 from __future__ import annotations

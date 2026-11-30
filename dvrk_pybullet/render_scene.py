@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Johns Hopkins University
 """Render-only PyBullet world owned exclusively by the camera process."""
 
 from __future__ import annotations

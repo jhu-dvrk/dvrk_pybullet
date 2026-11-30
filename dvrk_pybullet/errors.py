@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Johns Hopkins University
 """Backend-specific exception hierarchy."""
 
 from dvrk_simulator_base.video import VideoSinkError, GStreamerDependencyError as _BaseGstError

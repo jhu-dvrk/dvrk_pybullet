@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Johns Hopkins University
 """Latest-state camera worker isolated from the control PyBullet connection."""
 
 from __future__ import annotations

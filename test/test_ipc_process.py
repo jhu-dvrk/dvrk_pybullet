@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Johns Hopkins University
 """Exercise the actual PyBullet worker across the shared Unix socket boundary."""
 
 import time

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Johns Hopkins University
 """Per-arm kinematics and command execution within a shared PyBullet world."""
 
 from __future__ import annotations
