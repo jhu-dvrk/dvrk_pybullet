@@ -4,21 +4,46 @@ PyBullet implementation of the backend contracts defined by
 `dvrk_simulator_base`. The package will load robot assets from `dvrk_model` and
 must not depend on SurRoL.
 
-PyBullet is intentionally loaded only when the backend starts. Install it in a
-system-site-packages virtual environment:
+PyBullet is required only when the backend runs, not when it builds. Dependencies are listed in `requirements.txt`. You can configure the Python environment in either of two ways:
+
+1. **Use the bootstrap script** to create a workspace virtual environment (`.venv-pybullet`) with `--system-site-packages` and install dependencies using pip:
+   ```shell
+   ./src/dvrk/dvrk_pybullet/scripts/bootstrap_venv.sh
+   ```
+   The script prompts for confirmation before creating the environment and installing packages from `requirements.txt`. (Pass `-y` or `--yes` to proceed non-interactively).
+
+2. **Use your own Python environment** and install dependencies using pip:
+   ```shell
+   pip install -r src/dvrk/dvrk_pybullet/requirements.txt
+   ```
+
+The ROS frontend uses ROS Python and starts a separate simulation interpreter. If
+PyBullet is installed in a different virtual environment, select it for the
+current shell without changing project files:
 
 ```shell
-./src/dvrk/dvrk_pybullet/scripts/bootstrap_venv.sh
-source .venv/bin/activate
-hash -r
-command -v colcon
+export DVRK_PYBULLET_PYTHON="$HOME/wss/dvrk/.venv-pybullet/bin/python"
 ```
 
-The bootstrap creates or reuses `<workspace>/.venv`, installs PyBullet, and
-places a `colcon` wrapper inside the venv. Consequently, bare `colcon build`
-uses the venv interpreter and generated ROS executables retain access to
-PyBullet. It is safe to run repeatedly. Use `--python PATH` to select a
-different bootstrap interpreter.
+The selected interpreter is then recorded in
+`~/.cache/dvrk_pybullet/python-runtime.json`, so later shells reuse
+it without the environment variable. The launch log reports both the chosen
+interpreter and whether it came from the environment, saved selection, or
+current ROS Python. Removing the cache simply causes the next launch to
+select it again.
+
+The bootstrap checks `pybullet.isNumpyEnabled()` and rebuilds the same PyBullet
+version with NumPy headers if necessary. Source builds under pip isolation can
+otherwise silently omit NumPy support: `getCameraImage` returns Python tuples
+instead of arrays, which is very expensive for high-resolution stereo video.
+The bootstrap installs build dependencies before compiling and avoids reusing a
+cached wheel without NumPy support. To check an existing environment:
+
+```shell
+.venv-pybullet/bin/python -c 'import pybullet; print(pybullet.isNumpyEnabled())'
+```
+
+The result should be `1`. Rerun the bootstrap to repair a result of `0`.
 
 The simulator currently supports shared-world kinematic PSM and ECM models,
 CRTK ROS interfaces, and an ECM optical camera exported through GStreamer's
@@ -29,33 +54,16 @@ Unix-FD transport.
 `dvrk_model` is located only through the ROS 2 ament index. The Virtual PSM
 Xacro is expanded and its `package://dvrk_model/...` resources are converted to
 validated absolute paths for PyBullet. Generated URDF and metadata files live
-outside `src`:
+in the user cache:
 
 ```text
-<workspace>/.generated/pybullet/<content-hash>/
+~/.cache/dvrk_pybullet/<content-hash>/
 ├── model.urdf
 └── metadata.json
 ```
 
 The content-addressed entry is reused while the expanded model, instrument,
 parent link, and materializer version remain unchanged.
-
-## Preview PSM1
-
-Build and source the two packages from the workspace, activate the environment
-containing PyBullet, and open the GUI:
-
-```shell
-cd ~/wss/dvrk
-colcon build --symlink-install \
-  --packages-select dvrk_simulator_base dvrk_pybullet
-source install/setup.bash
-ros2 run dvrk_pybullet dvrk_pybullet_preview --model PSM1 --instrument 420006
-```
-
-The preview loads the Virtual PSM at its configured home position and remains
-open until the window is closed or Ctrl-C is pressed. Use `--duration 10` for
-an automatically closing ten-second preview.
 
 ## ROS simulator node
 
@@ -66,8 +74,10 @@ ros2 launch dvrk_pybullet simulator.launch.py \
   scene:=ECM_PSM1_PSM2.yaml
 ```
 
-The only optional launch argument is `config:=/path/to/pybullet.yaml`. Runtime
-settings, including GUI, rates, queue capacity, renderer, and generated asset
+Optional launch arguments are `config:=/path/to/pybullet.yaml`, `headless:=true|false`, and `rqt:=true`.
+The latter starts one tabbed CRTK Arms panel for the robots in the selected
+scene plus the diagnostics panel. Runtime
+settings, including headless mode, rates, queue capacity, renderer, and generated asset
 location, belong in that backend configuration. Robots, instruments, camera,
 and transport settings belong in the scene YAML.
 
@@ -136,61 +146,27 @@ ros2 run dvrk_python dvrk_arm_test.py -a PSM1
 ros2 run dvrk_python dvrk_arm_test.py -a PSM2
 ```
 
-Inspect the state from another sourced terminal:
-
-```shell
-ros2 topic list | grep PSM1
-ros2 topic echo /PSM1/measured_js --once
-ros2 topic echo /PSM1/measured_cp --once
-```
-
-Send one direct joint setpoint (positions are radians except insertion, which is
-metres):
-
-```shell
-ros2 topic pub --once /PSM1/servo_jp sensor_msgs/msg/JointState \
-  "{name: [yaw, pitch, insertion, roll, wrist_pitch, wrist_yaw], position: [0.2, 0.1, 0.14, 0.0, 0.2, -0.2]}"
-```
-
-Send a velocity-limited joint move and open the jaw:
-
-```shell
-ros2 topic pub --once /PSM1/move_jp sensor_msgs/msg/JointState \
-  "{name: [yaw, pitch, insertion, roll, wrist_pitch, wrist_yaw], position: [-0.2, 0.15, 0.10, 0.3, -0.2, 0.2]}"
-
-ros2 topic pub --once /PSM1/jaw/move_jp sensor_msgs/msg/JointState \
-  "{position: [0.7]}"
-```
-
-Cartesian servo and move commands use world-frame poses when running a single
-arm without an ECM reference:
-
-```shell
-ros2 topic pub --once /PSM1/servo_cp geometry_msgs/msg/PoseStamped \
-  "{header: {frame_id: world}, pose: {position: {x: 0.01, y: 0.0, z: -0.1237}, orientation: {x: 0.7071, y: 0.7071, z: 0.0, w: 0.0}}}"
-```
-
 The PyBullet backend solves all six pose coordinates numerically using its own
 forward kinematics. This keeps the URDF mimic joints constrained by the logical
 PSM joints during IK.
 
-Motion is accepted while the arm is enabled and homed. The node starts in that
-state. Operating-state commands can be tested with:
-
-```shell
-ros2 topic pub --once /PSM1/state_command crtk_msgs/msg/StringStamped \
-  "{string: pause}"
-ros2 topic pub --once /PSM1/state_command crtk_msgs/msg/StringStamped \
-  "{string: resume}"
-```
-
-`servo_jp` commands supersede older pending servo commands; `move_jp` and state
-commands use a bounded ordered queue. Joint and jaw limits are checked before a
-command is applied. Moves are synchronized linear trajectories using the
-configured velocity limits, and the operating-state `is_busy` flag covers the
-move. The jaw command drives the URDF's named mimic joints.
-
 Control is deliberately kinematic at this milestone: setpoints are applied with
 PyBullet joint resets. No link masses, motor gains, or PID tuning are required
 until the backend advances to dynamic control. ROS callbacks only validate and
-enqueue commands; all PyBullet calls remain on the owner thread.
+enqueue commands. The simulation process owns all control-world PyBullet calls,
+FK/IK, trajectories, operating states, and reference-frame conversion. Every
+Cartesian command in a step uses the ECM pose from the preceding completed
+scene, and publication frames come from one coherent completed scene.
+
+The frontend and simulation worker use the shared
+[Unix socket process boundary](../dvrk_simulator_base/README.md#unix-socket-process-boundary).
+The private socket carries validated commands, complete-scene snapshots, reliable
+state events, warnings, and the five common diagnostics metrics. ROS publication
+never runs on the physics thread. The existing camera renderer process keeps its
+own PyBullet connection and video transport; image data does not cross the ROS
+control socket. Closing the viewer or stopping ROS cleans up the world and camera
+worker before the frontend reaps the simulation process.
+
+Single-arm node aliases and the standalone PSM preview have been removed. Configure
+robots in a scene and access their CRTK topics by arm name.
+

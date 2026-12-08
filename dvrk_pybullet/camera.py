@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from dvrk_simulator_base.types import Pose
+from dvrk_simulator_base.video import VideoFrame
 
 
 @dataclass(frozen=True)
@@ -83,8 +84,10 @@ class CameraOptions:
         return self.width * (2 if self.mode == "stereo" else 1)
 
     @classmethod
-    def from_scene(cls, camera) -> "CameraOptions":
+    def from_scene(cls, camera, *, renderer="egl") -> "CameraOptions":
         settings = camera.as_dict()
+        if "renderer" in settings:
+            raise ValueError("set PyBullet renderer in the runtime YAML, not scene.camera")
         if camera.mode not in {"off", "mono", "stereo"}:
             raise ValueError("PyBullet supports off, mono, or stereo scene cameras")
         encoding = str(settings.get("encoding", "rgba8")).lower()
@@ -102,7 +105,7 @@ class CameraOptions:
         return cls(
             enabled=camera.mode != "off" and "unixfd" in transports,
             mode="mono" if camera.mode == "off" else camera.mode,
-            renderer=str(settings.get("renderer", "egl")),
+            renderer=renderer,
             socket_path=str(
                 unixfd.get(
                     "socket_path",
@@ -125,18 +128,14 @@ class CameraOptions:
         )
 
 
-@dataclass(frozen=True)
-class VideoFrame:
-    rgba: np.ndarray
-    simulation_time: float
-    sequence: int
+
 
 
 def view_vectors(optical_pose: Pose) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Return PyBullet eye, target, and up vectors for ECM optical +X/+Z axes."""
-    eye = np.asarray(optical_pose.position, dtype=float)
-    target = eye + optical_pose.orientation[:, 0]
-    up = optical_pose.orientation[:, 2]
+    """Return PyBullet eye, target, and up vectors for ROS optical +Z forward and -Y up axes."""
+    eye = optical_pose.position
+    target = eye + optical_pose.orientation[:, 2]
+    up = -optical_pose.orientation[:, 1]
     return eye, target, up
 
 
@@ -188,13 +187,9 @@ class PyBulletCamera:
             rgba = self._capture_eye(optical_pose)
         else:
             half_baseline = 0.5 * self.options.baseline_m
-            left_offset = optical_pose.orientation[:, 1] * half_baseline
-            left_pose = Pose(
-                optical_pose.position + left_offset, optical_pose.orientation
-            )
-            right_pose = Pose(
-                optical_pose.position - left_offset, optical_pose.orientation
-            )
+            left_offset = -optical_pose.orientation[:, 0] * half_baseline
+            left_pose = Pose(optical_pose.position + left_offset, optical_pose.orientation)
+            right_pose = Pose(optical_pose.position - left_offset, optical_pose.orientation)
             rgba = np.ascontiguousarray(
                 np.concatenate(
                     (self._capture_eye(left_pose), self._capture_eye(right_pose)),

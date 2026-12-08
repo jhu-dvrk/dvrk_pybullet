@@ -1,5 +1,0 @@
-#!/bin/sh
-# SPDX-License-Identifier: MIT
-# Copyright (c) 2026 Johns Hopkins University
-# Keep colcon's Python package build task on the active workspace venv.
-exec "$(dirname "$0")/python" -m colcon "$@"

@@ -4,23 +4,29 @@
 
 from __future__ import annotations
 
+from dvrk_simulator_base.cartesian_frames import optical_pose_from_view
+
 import time
 from typing import Mapping
 
 import numpy as np
 
 from dvrk_simulator_base.command_mailbox import CommandMailboxes
-from dvrk_simulator_base.config import RobotConfig
+from dvrk_simulator_base.configuration import DEFAULT_CONTACT_REGION_OFFSET_M
+from dvrk_arm_description import RobotConfig
 from dvrk_simulator_base.snapshots import ArmSnapshot
+from dvrk_simulator_base.publication_frames import with_publication_frames
 from dvrk_simulator_base.scene import SceneObject
 
 from .backend import load_pybullet
 from .camera_worker import CameraWorker
+from dvrk_simulator_base.scene import resolve_asset_uri
+
 from .collision_debug import CollisionShapeOverlay
 from .errors import PyBulletBackendError
 from .grasp import GraspManager
-from .runtime import PyBulletRuntime, RuntimeOptions
-from .scene_objects import load_scene_objects, resolve_asset_uri
+from .runtime import PyBulletArm, RuntimeOptions
+from .scene_objects import load_scene_objects
 
 
 class PyBulletWorldRuntime:
@@ -46,9 +52,11 @@ class PyBulletWorldRuntime:
         self.collision_debug = None
         self._reset_requested = False
         self._initial_object_poses = {}
+        self.command_warnings = []
+        self._frame_snapshots = {}
         self.camera_worker = None
         self.arms = {
-            config.name: PyBulletRuntime(
+            config.name: PyBulletArm(
                 config,
                 options,
                 commands=commands[config.name],
@@ -58,11 +66,12 @@ class PyBulletWorldRuntime:
         }
 
     def initialize(self) -> dict[str, ArmSnapshot]:
-        mode = self.pybullet.GUI if self.options.gui else self.pybullet.DIRECT
+        mode = self.pybullet.DIRECT if self.options.headless else self.pybullet.GUI
         self.connection = self.pybullet.connect(mode)
         if self.connection < 0:
             raise PyBulletBackendError("PyBullet could not create a world connection")
         try:
+            self.pybullet.setTimeStep(1.0 / self.options.simulation_rate_hz, physicsClientId=self.connection)
             self.pybullet.setGravity(0.0, 0.0, -9.81)
             self.scene_objects = load_scene_objects(
                 self.pybullet, self.scene_object_specs, connection=self.connection
@@ -92,11 +101,13 @@ class PyBulletWorldRuntime:
                 break_load_duration=(self.grasp_config.break_load_duration_s if self.grasp_config else 0.05),
                 max_force=self.grasp_config.max_force_n if self.grasp_config else 100.0,
                 constraint_erp=self.grasp_config.constraint_erp if self.grasp_config else 0.8,
-                contact_region_offset=(self.grasp_config.contact_region_offset_m if self.grasp_config else (0.0, 0.0, -0.003)),
+                contact_region_offset=(self.grasp_config.contact_region_offset_m if self.grasp_config else DEFAULT_CONTACT_REGION_OFFSET_M),
                 contact_region_radius=(self.grasp_config.contact_region_radius_m if self.grasp_config else 0.008),
             )
+            snapshots = with_publication_frames(snapshots, [arm.config for arm in self.arms.values()])
+            self._frame_snapshots = snapshots
             self._start_camera_worker(snapshots)
-            if self.options.gui:
+            if not self.options.headless:
                 self.pybullet.resetDebugVisualizerCamera(
                     cameraDistance=0.8,
                     cameraYaw=45.0,
@@ -133,7 +144,7 @@ class PyBulletWorldRuntime:
             joint_positions.append(
                 np.asarray([state[0] for state in states], dtype=float)
             )
-        camera_pose = snapshots["ECM"].measured_cp_world
+        camera_pose = optical_pose_from_view(snapshots["ECM"].measured_cp_world)
         object_poses = tuple(
             self.pybullet.getBasePositionAndOrientation(
                 item.body_id, physicsClientId=self.connection
@@ -145,8 +156,8 @@ class PyBulletWorldRuntime:
         )
         return (
             *joint_positions,
-            np.asarray(camera_pose.position, dtype=float),
-            np.asarray(camera_pose.orientation, dtype=float).reshape(9),
+            camera_pose.position,
+            camera_pose.orientation.reshape(9),
             object_poses,
             marker_poses,
         )
@@ -155,12 +166,17 @@ class PyBulletWorldRuntime:
         if self._reset_requested:
             self._reset_scene()
             self._reset_requested = False
-        now_ns = time.monotonic_ns()
-        now = now_ns * 1e-9
-        for arm in self.arms.values():
-            arm.prepare_step(now_ns, now)
+        now = time.monotonic()
+        ecm = next((arm for arm in self.arms.values() if arm.config.type == "ECM"), None)
+        ecm_pose = None if ecm is None else self._frame_snapshots[ecm.config.name].measured_cp_world
+        for name, arm in self.arms.items():
+            arm.prepare_step(now, ecm_pose, has_ecm=arm.config.type == "PSM" and ecm is not None)
+            self.command_warnings.extend((name, text) for text in arm.command_warnings)
+            arm.command_warnings.clear()
         self.pybullet.stepSimulation()
         snapshots = {name: arm.finish_step() for name, arm in self.arms.items()}
+        snapshots = with_publication_frames(snapshots, [arm.config for arm in self.arms.values()])
+        self._frame_snapshots = snapshots
         if self.grasp_manager is not None:
             self.grasp_manager.step(snapshots)
         if self.collision_debug is not None:
@@ -183,7 +199,8 @@ class PyBulletWorldRuntime:
                 self.collision_debug.add_urdf(arm.robot.body_id, arm.artifact.urdf_path)
             for item in self.scene_objects.values():
                 self.collision_debug.add_urdf(
-                    item.body_id, resolve_asset_uri(item.spec.asset)
+                    item.body_id,
+                    resolve_asset_uri(item.spec.asset, error_cls=PyBulletBackendError),
                 )
         elif not enabled and self.collision_debug is not None:
             self.collision_debug.clear()
@@ -203,19 +220,11 @@ class PyBulletWorldRuntime:
                 item.body_id, (0, 0, 0), (0, 0, 0), physicsClientId=self.connection
             )
 
-    def run(self, publish_snapshots, should_continue=None) -> None:
-        period = 1.0 / self.options.simulation_rate_hz
-        deadline = time.monotonic()
-        while self.is_connected() and (
-            should_continue is None or should_continue()
-        ):
-            publish_snapshots(self.step())
-            deadline += period
-            remaining = deadline - time.monotonic()
-            if remaining > 0.0:
-                time.sleep(remaining)
-            else:
-                deadline = time.monotonic()
+    def take_camera_rate_hz(self) -> float:
+        """Return the camera worker's successfully rendered frame rate."""
+        if self.camera_worker is None:
+            return 0.0
+        return self.camera_worker.take_camera_rate_hz()
 
     def shutdown(self) -> None:
         if self.camera_worker is not None:

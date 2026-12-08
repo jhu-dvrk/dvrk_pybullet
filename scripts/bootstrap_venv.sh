@@ -1,105 +1,49 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Johns Hopkins University
-# Bootstrap the dVRK workspace Python environment used by dvrk_pybullet.
-#
-# The venv intentionally inherits ROS packages installed for the system Python.
-# A local colcon wrapper prevents bare `colcon build` from silently invoking
-# /usr/bin/python3 and generating console scripts that cannot import PyBullet.
-
 set -euo pipefail
 
-script_path="$(readlink -f "${BASH_SOURCE[0]}")"
-script_dir="$(dirname "$script_path")"
+# Bootstrap the dVRK workspace Python environment used by dvrk_pybullet.
+SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 
-find_workspace_root() {
-    local cursor="$script_dir"
-    while [[ "$cursor" != "/" ]]; do
-        case "$(basename "$cursor")" in
-            src|install)
-                dirname "$cursor"
-                return 0
-                ;;
-        esac
-        cursor="$(dirname "$cursor")"
-    done
-    return 1
-}
+BASE_BOOTSTRAP="${SCRIPT_DIR}/../../dvrk_simulator_base/scripts/bootstrap_venv.sh"
+if [[ ! -f "${BASE_BOOTSTRAP}" ]]; then
+    BASE_PREFIX="$(ros2 pkg prefix dvrk_simulator_base 2>/dev/null || true)"
+    if [[ -n "${BASE_PREFIX}" && -f "${BASE_PREFIX}/share/dvrk_simulator_base/scripts/bootstrap_venv.sh" ]]; then
+        BASE_BOOTSTRAP="${BASE_PREFIX}/share/dvrk_simulator_base/scripts/bootstrap_venv.sh"
+    fi
+fi
 
-usage() {
-    echo "usage: $0 [--python PATH]"
-}
+if [[ ! -f "${BASE_BOOTSTRAP}" ]]; then
+    echo "error: bootstrap_venv.sh from dvrk_simulator_base not found" >&2
+    exit 2
+fi
 
-bootstrap_python="/usr/bin/python3"
+# PyBullet's isolated source build cannot see NumPy headers. Pip's negatively
+# named setting uses 0 to disable isolation; install build dependencies first.
+DVRK_BOOTSTRAP_BUILD_REQUIREMENTS="${SCRIPT_DIR}/../requirements-build.txt" \
+PIP_NO_BUILD_ISOLATION=0 "${BASE_BOOTSTRAP}" \
+    ".venv-pybullet" \
+    "${SCRIPT_DIR}/../requirements.txt" \
+    "PyBullet" \
+    "-c 'import pybullet; print(\"PyBullet ready!\")'" \
+    "$@"
 
-while (($#)); do
-    case "$1" in
-        --python)
-            if (($# < 2)); then
-                usage >&2
-                exit 2
-            fi
-            bootstrap_python="$2"
-            shift 2
-            ;;
-        -h|--help)
-            usage
-            exit 0
-            ;;
-        *)
-            echo "error: unknown argument: $1" >&2
-            usage >&2
-            exit 2
-            ;;
-    esac
+# Locate the same workspace environment as the shared bootstrap, including
+# installed scripts. Do not rely on the caller's working directory or Python.
+WORKSPACE_CURSOR="${SCRIPT_DIR}"
+while [[ "$(basename "${WORKSPACE_CURSOR}")" != "src" && "$(basename "${WORKSPACE_CURSOR}")" != "install" ]]; do
+    if [[ "${WORKSPACE_CURSOR}" == "/" ]]; then
+        echo "error: could not locate the PyBullet workspace" >&2
+        exit 2
+    fi
+    WORKSPACE_CURSOR="$(dirname "${WORKSPACE_CURSOR}")"
 done
-
-workspace_root="$(find_workspace_root || true)"
-if [[ -z "$workspace_root" || ! -d "$workspace_root" ]]; then
-    echo "error: could not determine the colcon workspace root from $script_path" >&2
-    exit 2
+VENV_PYTHON="$(dirname "${WORKSPACE_CURSOR}")/.venv-pybullet/bin/python"
+if ! "${VENV_PYTHON}" -c 'import pybullet, sys; sys.exit(not pybullet.isNumpyEnabled())'; then
+    echo "Rebuilding PyBullet with NumPy image support for efficient stereo rendering..."
+    PYBULLET_VERSION="$("${VENV_PYTHON}" -c 'from importlib.metadata import version; print(version("pybullet"))')"
+    "${VENV_PYTHON}" -m pip install --force-reinstall --no-deps \
+        --no-build-isolation --no-binary=pybullet --no-cache-dir "pybullet==${PYBULLET_VERSION}"
 fi
-workspace_root="$(readlink -f "$workspace_root")"
-
-if [[ ! -x "$bootstrap_python" ]]; then
-    echo "error: bootstrap Python is not executable: $bootstrap_python" >&2
-    exit 2
-fi
-
-if [[ -e "$workspace_root/.venv" && ! -f "$workspace_root/.venv/pyvenv.cfg" ]]; then
-    echo "error: refusing to use an existing non-venv path: $workspace_root/.venv" >&2
-    exit 2
-fi
-
-if [[ ! -f "$workspace_root/.venv/pyvenv.cfg" ]]; then
-    echo "Creating $workspace_root/.venv with system ROS packages"
-    "$bootstrap_python" -m venv --system-site-packages "$workspace_root/.venv"
-else
-    echo "Reusing $workspace_root/.venv"
-fi
-
-venv_python="$workspace_root/.venv/bin/python"
-if [[ ! -x "$venv_python" ]]; then
-    echo "error: venv Python is missing: $venv_python" >&2
-    exit 2
-fi
-
-if ! "$venv_python" -c "import colcon_core"; then
-    echo "error: the venv cannot import system colcon packages" >&2
-    echo "Install python3-colcon-common-extensions and recreate the venv with --system-site-packages." >&2
-    exit 2
-fi
-
-install -m 0755 "$script_dir/colcon-venv" "$workspace_root/.venv/bin/colcon"
-"$venv_python" -m pip install pybullet
-
-"$venv_python" -c "import colcon_core; print('colcon:', colcon_core.__file__)"
-"$venv_python" -c "import pybullet; print('pybullet: available')"
-
-echo
-echo "Bootstrap complete. Activate it in this shell:"
-echo "  source $workspace_root/.venv/bin/activate"
-echo "  hash -r"
-echo "Then verify:"
-echo "  command -v colcon"
-echo "Expected: $workspace_root/.venv/bin/colcon"
+"${VENV_PYTHON}" -c 'import pybullet; assert pybullet.isNumpyEnabled(), "PyBullet lacks NumPy image support"; print("PyBullet NumPy image support enabled")'

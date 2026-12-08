@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
+import numpy as np
 
 from dvrk_simulator_base.types import Pose
 
@@ -96,7 +97,10 @@ class RenderScene:
                 physicsClientId=self.connection,
             )
         self._sync_grasp_markers(marker_poses)
-        return Pose(position, orientation.reshape(3, 3))
+        return Pose(
+            np.asarray(position, dtype=float),
+            np.asarray(orientation, dtype=float).reshape(3, 3),
+        )
 
     def _sync_grasp_markers(self, marker_poses) -> None:
         """Mirror control-world grasp markers into this render-only world."""
