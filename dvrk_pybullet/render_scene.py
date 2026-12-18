@@ -51,9 +51,10 @@ class RenderScene:
         self.connection = self.pybullet.connect(self.pybullet.DIRECT)
         if self.connection < 0:
             raise PyBulletBackendError("could not connect the camera PyBullet world")
-        # PyBullet's EGL plugin must be registered before creating visual mesh
-        # shapes.  This is independent of the removed MTL/color workarounds.
-        self._initialize_camera()
+        # PyBullet's EGL plugin must be registered before creating visuals.
+        # ModernGL reads the completed visual shape list after loading the URDFs.
+        if self.camera_options.renderer != "moderngl":
+            self._initialize_camera()
         self.scene_objects = load_scene_objects(
             self.pybullet, self.scene_object_specs, connection=self.connection
         )
@@ -68,6 +69,12 @@ class RenderScene:
             self.arms[spec.name] = SimpleNamespace(
                 robot=robot, artifact=SimpleNamespace(urdf_path=spec.urdf_path)
             )
+
+        if self.camera_options.renderer == "moderngl":
+            from .gl_camera import ModernGLCamera
+            self.camera = ModernGLCamera(self.pybullet, self.connection, self.camera_options)
+        self.video_sink = self._video_sink_factory(self.camera_options)
+        self.video_sink.start()
 
     def apply_state(self, state):
         expected_length = len(self.robots) + 4
@@ -129,10 +136,13 @@ class RenderScene:
                 physicsClientId=self.connection,
             )
 
-    def render(self, state, timestamp):
+    def render(self, state, timestamp) -> bool:
         pose = self.apply_state(state)
         # No stepSimulation: all physical state comes from the control process.
+        if hasattr(self.camera, "capture_into") and hasattr(self.video_sink, "push_rendered"):
+            return self.video_sink.push_rendered(self.camera, pose, timestamp)
         self.video_sink.push(self.camera.capture(pose, timestamp))
+        return True
 
     def _initialize_camera(self) -> None:
         options = self.camera_options
@@ -157,13 +167,14 @@ class RenderScene:
         self.camera = PyBulletCamera(
             self.pybullet, self.connection, options, renderer
         )
-        self.video_sink = self._video_sink_factory(options)
-        self.video_sink.start()
+
     def close(self) -> None:
         try:
             if self.video_sink is not None:
                 self.video_sink.close()
         finally:
+            if hasattr(self.camera, "close"):
+                self.camera.close()
             if self.connection >= 0 and self.pybullet.isConnected(self.connection):
                 if self._egl_plugin >= 0:
                     self.pybullet.unloadPlugin(

@@ -15,7 +15,9 @@ class SimulatorConfig(RuntimeConfig):
 
 
 def load_simulator_config(path):
-    return load_runtime_config(path, SimulatorConfig, renderers={"egl", "tiny"}, grasp_type=GraspConfig)
+    return load_runtime_config(
+        path, SimulatorConfig, renderers={"egl", "tiny", "moderngl"}, grasp_type=GraspConfig
+    )
 
 
 def scene_search_paths(config_path):

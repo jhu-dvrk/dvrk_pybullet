@@ -1,0 +1,4 @@
+# Optional GPU camera dependencies for the simulator worker.
+moderngl>=5.10,<6
+trimesh>=4.4,<6
+pycollada>=0.8,<1

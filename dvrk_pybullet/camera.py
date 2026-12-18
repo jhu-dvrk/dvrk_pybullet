@@ -37,8 +37,8 @@ class CameraOptions:
         renderer = str(self.renderer).lower()
         mode = str(self.mode).lower()
         socket_reference = str(self.socket_path)
-        if renderer not in {"egl", "tiny"}:
-            raise ValueError("renderer must be 'egl' or 'tiny'")
+        if renderer not in {"egl", "tiny", "moderngl"}:
+            raise ValueError("renderer must be egl, tiny or moderngl")
         if mode not in {"mono", "stereo"}:
             raise ValueError("camera mode must be 'mono' or 'stereo'")
         if socket_reference.startswith("@dvrk:"):
