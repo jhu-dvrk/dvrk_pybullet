@@ -110,10 +110,33 @@ The socket is named `@dvrk:<package>:<stream>`, identifying `pybullet` as the
 producer and `mono_source` as the stream. A scene with `mode: stereo` uses
 `@dvrk:pybullet:stereo_source`; `width` and `height` remain per-eye dimensions.
 Both endpoints use the `dvrk_data` abstract socket notation. The producer uses
-one Linux `memfd` per frame and a one-frame leaky queue, so a
-slow or disconnected viewer cannot build an image backlog. Headless operation
-uses PyBullet's EGL renderer. Set `renderer: tiny` in `pybullet.yaml` for a
+a one-frame leaky queue to bound latency. Headless operation defaults to
+PyBullet's EGL renderer. Set `renderer: tiny` in `pybullet.yaml` for a
 CPU-rendered diagnostic run.
+
+### Optional accelerated ECM renderer
+
+Install the optional dependencies in the simulator **worker** environment.
+From the package source directory, use the same interpreter the simulator runs.
+
+```bash
+"$DVRK_PYBULLET_PYTHON" -m pip install -r requirements-moderngl.txt
+```
+
+Set `renderer: moderngl` in the runtime YAML. This requires OpenGL 3.3 with
+EGL and 4× multisampling. It works without an X display. The camera process
+uploads geometry once, draws both eye views from the same snapshot, and
+reads one RGBA framebuffer. Physics and the PyBullet GUI are unchanged.
+GStreamer 1.24 with ShmAllocator supports direct readback into shared
+buffers. If all eight buffers are held by clients, the camera skips a frame
+and retries on the next tick. Other installations use the standard memfd path.
+
+This backend renders opaque URDF colors, boxes, cylinders, spheres, capsules
+and mesh files supported by trimesh (including DAE with pycollada). It skips
+fully transparent visuals. It does not reproduce texture maps, translucency
+or PyBullet-specific shading. Enable `scene.camera.light.enabled` for a
+shared camera-relative shadow map. Keep the default EGL backend for scenes
+that need PyBullet's exact material or lighting behavior.
 
 The [`share/open-xr`](share/open-xr) configuration connects the three-PSM
 patient-cart scene to a Quest surgeon console through `sawOpenXR`. It includes

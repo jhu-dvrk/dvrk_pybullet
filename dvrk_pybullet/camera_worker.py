@@ -58,9 +58,9 @@ def _worker_main(
 
             now = time.monotonic()
             if now >= next_frame:
-                scene.render(latest, now)
-                with frame_count.get_lock():
-                    frame_count.value += 1
+                if scene.render(latest, now):
+                    with frame_count.get_lock():
+                        frame_count.value += 1
                 next_frame = max(next_frame + period, time.monotonic())
                 continue
             try:
